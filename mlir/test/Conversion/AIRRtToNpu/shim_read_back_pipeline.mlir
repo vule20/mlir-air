@@ -5,8 +5,12 @@
 //
 //===----------------------------------------------------------------------===//
 
-// RUN: air-opt -split-input-file %s -air-renumber-dma -air-to-aie="device=npu2 row-offset=2 col-offset=0" -air-opt-shim-dma-bds="device=npu2" -canonicalize -cse -air-to-std -symbol-dce -affine-expand-index-ops -canonicalize -cse -airrt-to-npu | FileCheck %s
-// RUN: air-opt -split-input-file %s -air-isolate-async-dma-loop-nests="scope=launch" -air-renumber-dma -air-to-aie="device=npu2 row-offset=2 col-offset=0" -air-opt-shim-dma-bds="device=npu2" -canonicalize -cse -air-to-std -symbol-dce -affine-expand-index-ops -canonicalize -cse -airrt-to-npu | FileCheck %s
+// These checks pin the order of output tasks ahead of the inputs, as
+// air-to-std leaves it; arm_outputs_after_first_inputs.mlir covers the
+// default reorder.
+
+// RUN: air-opt -split-input-file %s -air-renumber-dma -air-to-aie="device=npu2 row-offset=2 col-offset=0" -air-opt-shim-dma-bds="device=npu2" -canonicalize -cse -air-to-std -symbol-dce -affine-expand-index-ops -canonicalize -cse -airrt-to-npu="arm-outputs-after-first-inputs=false" | FileCheck %s
+// RUN: air-opt -split-input-file %s -air-isolate-async-dma-loop-nests="scope=launch" -air-renumber-dma -air-to-aie="device=npu2 row-offset=2 col-offset=0" -air-opt-shim-dma-bds="device=npu2" -canonicalize -cse -air-to-std -symbol-dce -affine-expand-index-ops -canonicalize -cse -airrt-to-npu="arm-outputs-after-first-inputs=false" | FileCheck %s
 // RUN: air-opt -split-input-file %s -air-renumber-dma -air-to-aie="device=npu2 row-offset=2 col-offset=0" -air-opt-shim-dma-bds="device=npu2" | FileCheck %s --check-prefix=IDS
 
 // Four launch iterations each contain a producing job and a read-back job.

@@ -5,7 +5,11 @@
 //
 //===----------------------------------------------------------------------===//
 
-// RUN: air-opt -split-input-file -airrt-to-npu %s | FileCheck %s
+// These checks pin the order of output tasks ahead of the inputs, as
+// air-to-std leaves it; arm_outputs_after_first_inputs.mlir covers the
+// default reorder.
+
+// RUN: air-opt -split-input-file -airrt-to-npu="arm-outputs-after-first-inputs=false" %s | FileCheck %s
 
 // Two jobs share feed channels A and B. The first job's three B feeds must
 // all start before the drain wait guarding the second job's first A feed.

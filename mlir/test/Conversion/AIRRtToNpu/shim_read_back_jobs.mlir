@@ -5,7 +5,11 @@
 //
 //===----------------------------------------------------------------------===//
 
-// RUN: air-opt -split-input-file -airrt-to-npu %s | FileCheck %s
+// These checks pin the order of output tasks ahead of the inputs, as
+// air-to-std leaves it; arm_outputs_after_first_inputs.mlir covers the
+// default reorder.
+
+// RUN: air-opt -split-input-file -airrt-to-npu="arm-outputs-after-first-inputs=false" %s | FileCheck %s
 
 // Chained jobs in one launch: a job writes a drain, a blocking airrt.wait_all
 // waits for it, and the next job reads it back. Everything after the wait is

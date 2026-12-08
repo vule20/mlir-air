@@ -279,6 +279,14 @@ static cl::opt<bool> mergeContiguousFeeds(
              "into one task."),
     cl::init(false), cl::cat(airCompilerOptions));
 
+static cl::opt<bool> armOutputsAfterFirstInputs(
+    "arm-outputs-after-first-inputs",
+    cl::desc("Issue the first task of each input channel before the output "
+             "tasks a single-launch sequence arms ahead of its inputs "
+             "(airrt-to-npu). On by default; =false keeps every output "
+             "first."),
+    cl::init(true), cl::cat(airCompilerOptions));
+
 static cl::opt<bool> coalesceShimDma(
     "coalesce-shim-dma",
     cl::desc("Coalesce consecutive contiguous shim DMA transfers on the same "
@@ -1368,6 +1376,8 @@ static LogicalResult runAieCompilation() {
     os << " unroll-feed-loops=" << (unrollFeedLoops ? "true" : "false");
     os << " merge-contiguous-feeds="
        << (mergeContiguousFeeds ? "true" : "false");
+    os << " arm-outputs-after-first-inputs="
+       << (armOutputsAfterFirstInputs ? "true" : "false");
     os << "}";
   }
 

@@ -5,7 +5,11 @@
 //
 //===----------------------------------------------------------------------===//
 
-// RUN: air-opt -split-input-file -airrt-to-npu %s | FileCheck %s
+// These checks pin the order of output tasks ahead of the inputs, as
+// air-to-std leaves it; arm_outputs_after_first_inputs.mlir covers the
+// default reorder.
+
+// RUN: air-opt -split-input-file -airrt-to-npu="arm-outputs-after-first-inputs=false" %s | FileCheck %s
 
 // air-to-std arms a launch's device->host drains ahead of the inputs that drive
 // their producer. A drain cannot retire before the inputs that produce its

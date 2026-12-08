@@ -444,7 +444,15 @@ def AIRRtToNpu : Pass<"airrt-to-npu", "ModuleOp"> {
            "transfer, reducing the number of host-issued DMA task "
            "configure/start/await triplets. Opt-in: this reorders a channel's "
            "paced feeds ahead of the sibling-channel interleave, so enable it "
-           "only for feeds verified numerically equivalent when coalesced.">];
+           "only for feeds verified numerically equivalent when coalesced.">,
+       Option<"clArmOutputsAfterFirstInputs", "arm-outputs-after-first-inputs",
+              "bool", /*default=*/"true",
+              "In a single-launch sequence whose output tasks are all armed "
+              "ahead of its first input, issue the first task of each input "
+              "channel before them. None of those tasks can block the "
+              "controller, so every output is still armed before the "
+              "sequence can block, and the inputs start a whole output block "
+              "earlier.">];
   let dependentDialects = ["xilinx::AIEX::AIEXDialect",
                            "mlir::affine::AffineDialect"];
 }

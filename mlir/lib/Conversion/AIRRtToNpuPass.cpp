@@ -3462,6 +3462,104 @@ static std::string issueLockOfRelease(Operation *set) {
   return ("__air_device_issue_lock_" + herd).str();
 }
 
+// air-to-std arms every output (S2MM) task of a launch ahead of its first
+// input, so the host never blocks before each output has a receiver
+// (deferDeviceToHostDrainWaits). Arming them all first also holds back the
+// first input by the time the controller spends configuring and queueing each
+// output task: with many outputs (one per drained tile, say) that time adds
+// directly to the launch's pipeline fill.
+//
+// Issue the first task of each input channel ahead of the outputs instead.
+// Each such task is the first on its channel and nothing waits between them,
+// so none can block the controller: every output is still armed before the
+// sequence can block. Only a leading run of output configure/start pairs
+// moves, and only past input configure/start pairs that each open a new
+// channel (and ops free of side effects, which stay where they are). Anything
+// else -- an await or free, a second task on a channel, a register write, a
+// lock, a loop -- ends the scan there, and the outputs go right before it. A
+// sequence that does not have this shape is left as it is, as are fused
+// multi-iteration launches, which arm outputs per wave above.
+static void armOutputsAfterFirstInputs(ModuleOp module) {
+  module.walk([&](AIE::RuntimeSequenceOp seq) {
+    if (seq.getBody().empty())
+      return;
+    auto device = seq->getParentOfType<AIE::DeviceOp>();
+    if (!device || deviceHasMultiIterLaunch(device))
+      return;
+    auto dirOf = [&](AIEX::DMAConfigureTaskForOp cfg)
+        -> std::optional<AIE::DMAChannelDir> {
+      StringRef sym = cfg.getAlloc().getLeafReference().getValue();
+      if (auto alloc = AIE::ShimDMAAllocationOp::getForSymbol(device, sym))
+        return alloc.getChannelDir();
+      return std::nullopt;
+    };
+    auto isFree = [](Operation *op) {
+      return op->getNumRegions() == 0 && isMemoryEffectFree(op);
+    };
+    auto startedTask = [](Operation *op) -> Operation * {
+      if (auto start = dyn_cast<AIEX::DMAStartTaskOp>(op))
+        return start.getTask().getDefiningOp();
+      return nullptr;
+    };
+
+    Block &blk = seq.getBody().front();
+    auto it = blk.begin();
+    while (it != blk.end() && !isa<AIEX::DMAConfigureTaskForOp>(&*it))
+      ++it;
+
+    // The leading run of output tasks.
+    SmallVector<Operation *> outputs;
+    llvm::SmallPtrSet<Operation *, 16> outputCfgs;
+    for (; it != blk.end(); ++it) {
+      Operation *op = &*it;
+      if (auto cfg = dyn_cast<AIEX::DMAConfigureTaskForOp>(op)) {
+        if (dirOf(cfg) != AIE::DMAChannelDir::S2MM)
+          break;
+        outputCfgs.insert(op);
+        outputs.push_back(op);
+      } else if (Operation *task = startedTask(op);
+                 task && outputCfgs.contains(task)) {
+        outputs.push_back(op);
+      } else if (!isFree(op)) {
+        return;
+      }
+    }
+    if (outputs.empty() || it == blk.end())
+      return;
+    auto firstInput = dyn_cast<AIEX::DMAConfigureTaskForOp>(&*it);
+    if (!firstInput || dirOf(firstInput) != AIE::DMAChannelDir::MM2S)
+      return;
+
+    // Past the first task of each input channel.
+    llvm::StringSet<> channels;
+    llvm::SmallPtrSet<Operation *, 16> inputCfgs;
+    Operation *stop = nullptr;
+    for (; it != blk.end(); ++it) {
+      Operation *op = &*it;
+      if (auto cfg = dyn_cast<AIEX::DMAConfigureTaskForOp>(op)) {
+        if (dirOf(cfg) == AIE::DMAChannelDir::MM2S &&
+            channels.insert(cfg.getAlloc().getLeafReference().getValue())
+                .second) {
+          inputCfgs.insert(op);
+          continue;
+        }
+      } else if (Operation *task = startedTask(op);
+                 task && inputCfgs.contains(task)) {
+        continue;
+      } else if (isFree(op)) {
+        continue;
+      }
+      stop = op;
+      break;
+    }
+    // No op that can block after the inputs: nothing to arm ahead of.
+    if (!stop)
+      return;
+    for (Operation *op : outputs)
+      op->moveBefore(stop);
+  });
+}
+
 struct AIRRtToNpuPass : public impl::AIRRtToNpuBase<AIRRtToNpuPass> {
   // Tasks in flight per shim feed channel: the shim DMA task queue depth,
   // which a channel holds regardless of how large its tasks are.
@@ -4105,6 +4203,9 @@ struct AIRRtToNpuPass : public impl::AIRRtToNpuBase<AIRRtToNpuPass> {
     interleaveSiblingFeedIfs(module);
 
     repairDominance(module);
+
+    if (clArmOutputsAfterFirstInputs)
+      armOutputsAfterFirstInputs(module);
 
     if (clOutputElf)
       versionLoopSelectedBDs(module);

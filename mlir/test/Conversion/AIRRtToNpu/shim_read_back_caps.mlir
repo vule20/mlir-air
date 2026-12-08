@@ -5,7 +5,11 @@
 //
 //===----------------------------------------------------------------------===//
 
-// RUN: air-opt -split-input-file -airrt-to-npu %s | FileCheck %s
+// These checks pin the order of output tasks ahead of the inputs, as
+// air-to-std leaves it; arm_outputs_after_first_inputs.mlir covers the
+// default reorder.
+
+// RUN: air-opt -split-input-file -airrt-to-npu="arm-outputs-after-first-inputs=false" %s | FileCheck %s
 
 // A drain armed after a feed may have to be armed before the cap wait on that
 // feed. The fifth drain on a channel cannot be: its own cap waits for the first
